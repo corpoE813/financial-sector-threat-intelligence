@@ -1,0 +1,102 @@
+/*
+Project: Financial Sector Threat Intelligence & Active Hunting
+Focus: Identity-centric intrusion hypotheses
+Platform: Splunk SPL (adapt field names to your environment)
+
+IMPORTANT:
+- These are analyst-authored starting points, not production detections.
+- Replace index, sourcetype, and field names with validated local mappings.
+- Validate time zones, event semantics, data completeness, and identity normalization.
+- A match is an investigation lead, not proof of compromise.
+*/
+
+/*
+HUNT 01 — Authentication method / MFA lifecycle changes
+
+Expected data: identity-provider audit events.
+Map action/event_type to the provider's actual event names.
+*/
+index=<identity_index> sourcetype=<identity_audit_sourcetype>
+| eval actor=coalesce(user, actor_username, initiated_by, src_user)
+| eval target=coalesce(target_user, affected_user, dest_user, actor)
+| eval action=lower(coalesce(event_type, action, operation, activity))
+| where match(action, "mfa|factor|authenticator|authentication.method|security.info|credential")
+| eval src_ip=coalesce(src_ip, ipAddress, client_ip, source_ip)
+| eval outcome=coalesce(result, status, outcome)
+| table _time actor target action outcome src_ip user_agent app
+| sort - _time
+
+/*
+HUNT 02 — Successful sign-ins from new or unusual context
+
+Expected data: normalized IdP sign-in events.
+This search surfaces context for analyst review; it does not calculate
+a true per-user baseline. Add a validated baseline or risk score.
+*/
+index=<identity_index> sourcetype=<signin_sourcetype>
+| eval user=lower(coalesce(user, userPrincipalName, username))
+| eval src_ip=coalesce(src_ip, ipAddress, client_ip, source_ip)
+| eval device=coalesce(device_id, deviceId, device_name, computer)
+| eval app=coalesce(app, appDisplayName, application)
+| eval result=lower(coalesce(result, status, outcome))
+| where result IN ("success", "succeeded", "0", "true")
+| stats earliest(_time) as first_seen latest(_time) as last_seen
+        values(src_ip) as source_ips values(device) as devices
+        values(app) as applications count by user
+| convert ctime(first_seen) ctime(last_seen)
+| sort - count
+
+/*
+HUNT 03 — Privilege / role assignment events
+
+Expected data: directory or cloud IAM audit.
+Confirm exact event names and actor/target semantics before use.
+*/
+index=<identity_index> sourcetype=<directory_audit_sourcetype>
+| eval actor=coalesce(actor, initiated_by, user, src_user)
+| eval target=coalesce(target_user, affected_user, member, dest_user)
+| eval action=lower(coalesce(event_type, operation, action, activity))
+| where match(action, "role|privilege|admin|group|permission|assign")
+| table _time actor target action result src_ip object
+| sort - _time
+
+/*
+HUNT 04 — Account lifecycle changes correlated with sign-ins
+
+Use this after validating the event taxonomy and user normalization.
+The time window is a triage starting point, not an actor-specific indicator.
+*/
+index=<identity_index> (sourcetype=<identity_audit_sourcetype> OR sourcetype=<signin_sourcetype>)
+| eval user=lower(coalesce(user, userPrincipalName, username, target_user, affected_user))
+| eval action=lower(coalesce(event_type, action, operation, activity))
+| eval src_ip=coalesce(src_ip, ipAddress, client_ip, source_ip)
+| eval event_class=case(
+    match(action, "reset|recover|password"), "account_recovery_or_password_change",
+    match(action, "mfa|factor|authenticator|authentication.method"), "authentication_method_change",
+    match(action, "sign.?in|login|authentication"), "authentication_event",
+    true(), "other"
+  )
+| stats earliest(_time) as first_seen latest(_time) as last_seen
+        values(event_class) as event_classes values(action) as actions
+        values(src_ip) as source_ips count by user
+| where mvcount(event_classes)>1
+| convert ctime(first_seen) ctime(last_seen)
+| sort - last_seen
+
+/*
+HUNT 05 — High-risk identity activity by privileged users
+
+Requires a maintained lookup with fields: user, privilege_tier, business_owner.
+Create and validate the lookup through your normal change process.
+*/
+index=<identity_index> sourcetype=<signin_sourcetype>
+| eval user=lower(coalesce(user, userPrincipalName, username))
+| lookup privileged_identities.csv user OUTPUT privilege_tier business_owner
+| where isnotnull(privilege_tier)
+| eval src_ip=coalesce(src_ip, ipAddress, client_ip, source_ip)
+| eval device=coalesce(device_id, deviceId, device_name)
+| stats count earliest(_time) as first_seen latest(_time) as last_seen
+        values(src_ip) as source_ips values(device) as devices
+        values(app) as applications by user privilege_tier business_owner
+| convert ctime(first_seen) ctime(last_seen)
+| sort - count
