@@ -41,6 +41,7 @@ The project deliberately focuses on **defensive behaviors and observable outcome
 | `hunt-pack/splunk/identity-threat-hunting.spl` | Adaptable identity-focused searches |
 | `hunt-pack/crowdstrike/falcon-hunt-guide.md` | Endpoint and identity investigation workflow |
 | `detection-engineering/detection-gaps.md` | Coverage review and recommended controls |
+| `exercises/financial-institution-hunt.md` | Fictional synthetic identity-compromise hunt exercise |
 
 ## Methodology
 
@@ -73,7 +74,7 @@ Use the MITRE ATT&CK group and technique pages as a starting taxonomy, then map 
 - [ ] Validate SPL field names against a representative Splunk data model.
 - [ ] Execute searches against authorized lab or synthetic data.
 - [ ] Record results, false positives, and coverage limitations.
-- [ ] Add a clearly labeled simulated case study after query validation.
+- [x] Add a clearly labeled fictional tabletop exercise; all injects are synthetic.
 
 ## Disclaimer
 
