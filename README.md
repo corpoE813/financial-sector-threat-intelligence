@@ -1,5 +1,7 @@
 # Financial Sector Threat Intelligence & Active Hunting
 
+Defensive threat intelligence and active threat hunting focused on threats targeting financial institutions.
+
 **Focus:** Scattered Spider (also tracked in public reporting as UNC3944)  
 **Mission:** Translate publicly documented adversary behavior into defensible hunt hypotheses, detection opportunities, and response guidance for a hypothetical financial institution.
 
